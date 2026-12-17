@@ -1,7 +1,7 @@
 const router = require('express').Router()
 module.exports = router
 
-router.use('/recipies', require('./recipies'))
+router.use('/recipes', require('./recipes'))
 router.use('/parse', require('./parse'))
 router.use('/home', require('./home'))
 router.use('/recents', require('./recents'))

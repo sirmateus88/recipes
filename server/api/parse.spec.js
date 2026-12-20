@@ -30,7 +30,6 @@ describe('Parse routes', () => {
 
   describe('login', () => {
     const routes = [
-      ['/api/parse', {url: 'https://example.com/recipe'}],
       ['/api/parse/convert', {ingredientName: 'flour', sourceAmount: 2.5, sourceUnit: 'cups', targetUnit: 'grams'}]
     ]
 
@@ -67,30 +66,17 @@ describe('Parse routes', () => {
   })
 
   describe('GET /api/parse', () => {
-    it('forwards the full recipe URL, including its query string', () => {
-      const url = 'https://example.com/recipe?id=1&print=true'
-      mock.onGet('recipes/extract').reply(config => {
-        expect(config.params.url).to.equal(url)
-        expect(config.params.apiKey).to.equal('test-key')
-        return [200, {title: 'Pumpkin Bread'}]
+    it('is gone, replaced by POST /api/import', () => {
+      let calledSpoonacular = false
+      mock.onAny().reply(() => {
+        calledSpoonacular = true
+        return [200, {}]
       })
 
       return authedGet('/api/parse')
-        .query({url})
-        .expect(200)
-        .then(res => expect(res.body.title).to.equal('Pumpkin Bread'))
-    })
-
-    it('returns a clean error without the upstream response', () => {
-      mock.onGet('recipes/extract').reply(500, {secret: 'upstream detail'})
-
-      return authedGet('/api/parse')
         .query({url: 'https://example.com/recipe'})
-        .expect(502)
-        .then(res => {
-          expect(res.body).to.deep.equal({error: 'Could not parse recipe'})
-          expect(res.text).to.not.include('test-key')
-        })
+        .expect(404)
+        .then(() => expect(calledSpoonacular).to.equal(false))
     })
   })
 

@@ -28,6 +28,10 @@ const Recipe = db.define('recipe', {
   ingredients: Sequelize.JSONB,
   steps: Sequelize.JSONB,
   lastImportedAt: Sequelize.DATE
-}, {underscored: true})
+}, {
+  underscored: true,
+  // one shared row per cleaned link (the migration declares the same index)
+  indexes: [{name: 'recipes_source_url', unique: true, fields: ['source_url'], where: {kind: 'import'}}]
+})
 
 module.exports = Recipe

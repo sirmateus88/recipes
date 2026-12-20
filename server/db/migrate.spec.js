@@ -3,7 +3,7 @@
 const {expect} = require('chai')
 const db = require('./index')
 const migrate = require('./migrate')
-const {User, Recipe, Save, Recent, CreditUse} = require('./models')
+const {User, Recipe, Save, Recent, CreditUse, ImportAttempt} = require('./models')
 
 // Other specs build tables with db.sync, which skips check constraints. This one
 // runs the real migrations, and checks the models and the tables agree.
@@ -42,7 +42,7 @@ describe('Migrations', () => {
   it('replaces the old tables', () => {
     return db.getQueryInterface().showAllTables()
       .then(tables => {
-        expect(tables).to.include.members(['users', 'recipes', 'saves', 'recents', 'credit_uses'])
+        expect(tables).to.include.members(['users', 'recipes', 'saves', 'recents', 'credit_uses', 'import_attempts'])
         expect(tables).to.not.include('recipies')
       })
   })
@@ -53,7 +53,7 @@ describe('Migrations', () => {
   })
 
   it('has every column the models use', () => {
-    const models = [User, Recipe, Save, Recent, CreditUse]
+    const models = [User, Recipe, Save, Recent, CreditUse, ImportAttempt]
     return Promise.all(models.map(model =>
       db.getQueryInterface().describeTable(model.getTableName())
         .then(columns => {
@@ -95,6 +95,13 @@ describe('Migrations', () => {
       )
   })
 
+  it('records an import attempt only with its reader or its failure reason', () => {
+    const attempt = {userId: user.id, url: 'https://example.com/soup', source: 'paste', durationMs: 900}
+    return ImportAttempt.create(Object.assign({outcome: 'ok', reader: 'site_data'}, attempt))
+      .then(() => refused(() => ImportAttempt.create(Object.assign({outcome: 'ok'}, attempt))))
+      .then(() => refused(() => ImportAttempt.create(Object.assign({outcome: 'failed'}, attempt))))
+  })
+
   it('cascades as the architecture doc says', () => {
     return Recipe.create(ownRow())
       .then(recipe => Promise.all([
@@ -116,7 +123,11 @@ describe('Migrations', () => {
         expect(use.recipeId).to.equal(null)
       })
       .then(() => user.destroy())
-      .then(() => CreditUse.count())
-      .then(uses => expect(uses).to.equal(0))
+      .then(() => Promise.all([CreditUse.count(), ImportAttempt.findOne()]))
+      .then(([uses, attempt]) => {
+        expect(uses).to.equal(0)
+        // an account's import attempts stay, with the link to it emptied
+        expect(attempt.userId).to.equal(null)
+      })
   })
 })

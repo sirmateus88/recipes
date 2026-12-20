@@ -45,13 +45,18 @@ describe('Recipe routes', () => {
   describe('the old routes', () => {
     it('are gone', () => {
       return as('get', '/api/recipies', ownerToken).expect(404)
-        .then(() => as('post', '/api/recipies', ownerToken).send({name: 'x', ingredients: ['x'], recipie: ['x']}).expect(404))
+        .then(() => as('post', '/api/recipies', ownerToken)
+          .send({name: 'x', ingredients: ['x'], recipie: ['x']})
+          .expect(404))
     })
   })
 
   describe('POST /api/recipes', () => {
     it('returns 401 without a token', () => {
-      return request(app).post('/api/recipes').send(pumpkinBread()).expect(401)
+      return request(app)
+        .post('/api/recipes')
+        .send(pumpkinBread())
+        .expect(401)
         .then(() => Recipe.count())
         .then(count => expect(count).to.equal(0))
     })
@@ -169,7 +174,9 @@ describe('Recipe routes', () => {
 
     it("can't edit someone else's recipe", () => {
       return createRecipe()
-        .then(created => as('put', `/api/recipes/${created.id}`, otherToken).send(edited()).expect(404)
+        .then(created => as('put', `/api/recipes/${created.id}`, otherToken)
+          .send(edited())
+          .expect(404)
           .then(() => Recipe.findByPk(created.id)))
         .then(found => expect(found.title).to.equal('Pumpkin Bread'))
     })
@@ -183,7 +190,10 @@ describe('Recipe routes', () => {
 
     it('returns 401 without a token', () => {
       return createRecipe()
-        .then(created => request(app).put(`/api/recipes/${created.id}`).send(edited()).expect(401))
+        .then(created => request(app)
+          .put(`/api/recipes/${created.id}`)
+          .send(edited())
+          .expect(401))
     })
   })
 

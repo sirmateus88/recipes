@@ -37,7 +37,7 @@ router.delete('/:recipeId', (req, res, next) => {
   findVisibleRecipe(recipeId, req.user)
     .then(recipe => {
       if (!recipe) return res.status(404).send('Not found')
-      // removing a recipe you wrote deletes it (DELETE /api/recipies/:id), so
+      // removing a recipe you wrote deletes it (DELETE /api/recipes/:id), so
       // it can never sit outside Saved
       if (recipe.kind === 'own') return res.status(409).send('Delete your own recipe instead')
       return Save.destroy({where: {userId: req.user.id, recipeId}})

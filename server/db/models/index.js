@@ -4,6 +4,7 @@ const Save = require('./save')
 const Recent = require('./recent')
 const CreditUse = require('./creditUse')
 const ImportAttempt = require('./importAttempt')
+const CookSession = require('./cookSession')
 const db = require('../db.js');
 
 /**
@@ -22,6 +23,8 @@ Recipe.belongsTo(Recipe, {as: 'adaptedFrom', foreignKey: 'adaptedFromId', onDele
 CreditUse.belongsTo(User, {foreignKey: {name: 'userId', allowNull: false}, onDelete: 'CASCADE'});
 CreditUse.belongsTo(Recipe, {foreignKey: 'recipeId', onDelete: 'SET NULL'});
 ImportAttempt.belongsTo(User, {foreignKey: 'userId', onDelete: 'SET NULL'});
+CookSession.belongsTo(User, {foreignKey: 'userId', onDelete: 'SET NULL'});
+CookSession.belongsTo(Recipe, {foreignKey: 'recipeId', onDelete: 'SET NULL'});
 
 /**
  * We'll export all of our models here, so that any time a module needs a model,
@@ -36,5 +39,6 @@ module.exports = {
   Recent,
   CreditUse,
   ImportAttempt,
+  CookSession,
   db
 }

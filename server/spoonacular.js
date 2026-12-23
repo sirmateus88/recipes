@@ -1,7 +1,7 @@
 const axios = require('axios')
 
 // Spoonacular, called directly (PRD-001). The import falls back to it, and
-// /api/parse/convert passes conversions through. Specs mock foodAPI.
+// /api/convert asks it for grams (PRD 06). Specs mock foodAPI.
 const foodAPI = axios.create({
   baseURL: 'https://api.spoonacular.com/'
 })

@@ -3,7 +3,7 @@
 const {expect} = require('chai')
 const db = require('./index')
 const migrate = require('./migrate')
-const {User, Recipe, Save, Recent, CreditUse, ImportAttempt} = require('./models')
+const {User, Recipe, Save, Recent, CreditUse, ImportAttempt, CookSession} = require('./models')
 
 // Other specs build tables with db.sync, which skips check constraints. This one
 // runs the real migrations, and checks the models and the tables agree.
@@ -42,7 +42,7 @@ describe('Migrations', () => {
   it('replaces the old tables', () => {
     return db.getQueryInterface().showAllTables()
       .then(tables => {
-        expect(tables).to.include.members(['users', 'recipes', 'saves', 'recents', 'credit_uses', 'import_attempts'])
+        expect(tables).to.include.members(['users', 'recipes', 'saves', 'recents', 'credit_uses', 'import_attempts', 'cook_sessions'])
         expect(tables).to.not.include('recipies')
       })
   })
@@ -53,7 +53,7 @@ describe('Migrations', () => {
   })
 
   it('has every column the models use', () => {
-    const models = [User, Recipe, Save, Recent, CreditUse, ImportAttempt]
+    const models = [User, Recipe, Save, Recent, CreditUse, ImportAttempt, CookSession]
     return Promise.all(models.map(model =>
       db.getQueryInterface().describeTable(model.getTableName())
         .then(columns => {
@@ -102,6 +102,13 @@ describe('Migrations', () => {
       .then(() => refused(() => ImportAttempt.create(Object.assign({outcome: 'failed'}, attempt))))
   })
 
+  it('refuses a cook session whose furthest step is past its step count', () => {
+    const session = {id: '00000000-0000-4000-8000-0000000000a1', userId: user.id, stepCount: 4}
+    return refused(() => CookSession.create(Object.assign({}, session, {furthestStep: 5})))
+      .then(() => refused(() => db.query(
+        "INSERT INTO cook_sessions (id, started_at, updated_at, furthest_step, step_count) VALUES ('00000000-0000-4000-8000-0000000000a2', now(), now(), 0, 0)")))
+  })
+
   it('cascades as the architecture doc says', () => {
     return Recipe.create(ownRow())
       .then(recipe => Promise.all([
@@ -113,21 +120,30 @@ describe('Migrations', () => {
           kind: 'convert',
           recipeId: recipe.id,
           month: '2026-11-01'
+        }),
+        CookSession.create({
+          id: '00000000-0000-4000-8000-0000000000a3',
+          userId: user.id,
+          recipeId: recipe.id,
+          furthestStep: 2,
+          stepCount: 3
         })
       ])
-        .then(([, , use]) => recipe.destroy()
-          .then(() => Promise.all([Save.count(), Recent.count(), use.reload()]))))
-      .then(([saves, recents, use]) => {
+        .then(([, , use, session]) => recipe.destroy()
+          .then(() => Promise.all([Save.count(), Recent.count(), use.reload(), session.reload()]))))
+      .then(([saves, recents, use, session]) => {
         expect(saves).to.equal(0)
         expect(recents).to.equal(0)
         expect(use.recipeId).to.equal(null)
+        expect(session.recipeId).to.equal(null)
       })
       .then(() => user.destroy())
-      .then(() => Promise.all([CreditUse.count(), ImportAttempt.findOne()]))
-      .then(([uses, attempt]) => {
+      .then(() => Promise.all([CreditUse.count(), ImportAttempt.findOne(), CookSession.findOne()]))
+      .then(([uses, attempt, session]) => {
         expect(uses).to.equal(0)
-        // an account's import attempts stay, with the link to it emptied
+        // an account's import attempts and cook sessions stay, with the link to it emptied
         expect(attempt.userId).to.equal(null)
+        expect(session.userId).to.equal(null)
       })
   })
 })

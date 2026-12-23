@@ -22,6 +22,38 @@ const CookSession = db.define('cookSession', {
     type: Sequelize.BOOLEAN,
     allowNull: false,
     defaultValue: false
+  },
+  // Hands-free use (PRD 07 P11)
+  handsFreeOn: {
+    type: Sequelize.BOOLEAN
+  },
+  waves: {
+    type: Sequelize.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    validate: {min: 0}
+  },
+  holds: {
+    type: Sequelize.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    validate: {min: 0}
+  },
+  quickReversals: {
+    type: Sequelize.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    validate: {min: 0}
+  },
+  sensorCheck: {
+    type: Sequelize.TEXT,
+    validate: {isIn: [['passed', 'failed', 'not_run']]}
+  },
+  phoneModel: {
+    type: Sequelize.TEXT
+  },
+  osVersion: {
+    type: Sequelize.TEXT
   }
 }, {
   tableName: 'cook_sessions',

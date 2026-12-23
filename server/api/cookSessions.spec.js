@@ -80,6 +80,48 @@ describe('Cook session route', () => {
       .then(count => expect(count).to.equal(0))
   })
 
+  describe('hands-free fields (PRD 07)', () => {
+    const handsFree = {handsFreeOn: true, waves: 4, holds: 1, quickReversals: 1, sensorCheck: 'passed', phoneModel: 'Pixel 9', osVersion: 'Android 16'}
+
+    it('records them, keeps the counts from going back and keeps fields left out', () => {
+      return post(session(handsFree)).expect(204)
+        .then(() => post(session({waves: 9, holds: 0, quickReversals: 2})).expect(204))
+        .then(() => CookSession.findByPk(SESSION))
+        .then(row => expect(row).to.include({
+          handsFreeOn: true, waves: 9, holds: 1, quickReversals: 2, sensorCheck: 'passed', phoneModel: 'Pixel 9', osVersion: 'Android 16'
+        }))
+    })
+
+    it('records a session with Hands-free off', () => {
+      return post(session({handsFreeOn: false, waves: 0, holds: 0, quickReversals: 0, sensorCheck: 'failed'})).expect(204)
+        .then(() => CookSession.findByPk(SESSION))
+        .then(row => expect(row).to.include({handsFreeOn: false, waves: 0, holds: 0, quickReversals: 0, sensorCheck: 'failed'}))
+    })
+
+    it('still takes a request without them', () => {
+      return post(session()).expect(204)
+        .then(() => CookSession.findByPk(SESSION))
+        .then(row => expect(row).to.include({handsFreeOn: null, waves: 0, holds: 0, quickReversals: 0, sensorCheck: null, phoneModel: null}))
+    })
+
+    it('refuses malformed values', () => {
+      return post(session({waves: -1})).expect(400)
+        .then(() => post(session({holds: 1.5})).expect(400))
+        .then(() => post(session({handsFreeOn: 'yes'})).expect(400))
+        .then(() => post(session({sensorCheck: 'maybe'})).expect(400))
+        .then(() => post(session({phoneModel: 'x'.repeat(101)})).expect(400))
+        .then(() => CookSession.count())
+        .then(count => expect(count).to.equal(0))
+    })
+
+    it('won\'t let another account change them', () => {
+      return post(session(Object.assign({recipeId: imported.id}, handsFree))).expect(204)
+        .then(() => post(session({recipeId: imported.id, waves: 50, sensorCheck: 'failed'}), otherToken).expect(404))
+        .then(() => CookSession.findByPk(SESSION))
+        .then(row => expect(row).to.include({waves: 4, sensorCheck: 'passed'}))
+    })
+  })
+
   it('won\'t record a session for another account\'s recipe', () => {
     return post(session({recipeId: othersRecipe.id})).expect(404)
       .then(() => CookSession.count())

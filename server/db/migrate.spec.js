@@ -109,6 +109,14 @@ describe('Migrations', () => {
         "INSERT INTO cook_sessions (id, started_at, updated_at, furthest_step, step_count) VALUES ('00000000-0000-4000-8000-0000000000a2', now(), now(), 0, 0)")))
   })
 
+  it('refuses negative gesture counts and unknown sensor checks', () => {
+    const insert = (id, column, value) => db.query(
+      `INSERT INTO cook_sessions (id, started_at, updated_at, furthest_step, step_count, ${column}) VALUES ('${id}', now(), now(), 1, 1, ${value})`)
+    return refused(() => insert('00000000-0000-4000-8000-0000000000b1', 'waves', '-1'))
+      .then(() => refused(() => insert('00000000-0000-4000-8000-0000000000b2', 'quick_reversals', '-1')))
+      .then(() => refused(() => insert('00000000-0000-4000-8000-0000000000b3', 'sensor_check', "'maybe'")))
+  })
+
   it('cascades as the architecture doc says', () => {
     return Recipe.create(ownRow())
       .then(recipe => Promise.all([

@@ -5,8 +5,7 @@ const {requireUser} = require('../auth/token')
 const {parseLimiter} = require('../rateLimit')
 const {firstOfThisMonth} = require('./recipeLists')
 const {parseLink, siteName, cleanLink, isUnsupported} = require('../import/links')
-const {readPage} = require('../import/readPage')
-const {readSiteData} = require('../import/siteData')
+const {readSite, isComplete} = require('../import/readSite')
 const {readSpoonacular} = require('../import/spoonacular')
 const {readSections} = require('../import/sections')
 const {logImport} = require('../import/logImport')
@@ -16,22 +15,18 @@ module.exports = router
 const TOTAL_MS = 14000
 const SOURCES = ['paste', 'share', 'reopen']
 
-// No partial imports: a title, an ingredient and a step (S3)
-const isComplete = recipe => !!(recipe && recipe.title && recipe.ingredients.length && recipe.steps.length)
 const hasSome = recipe => !!(recipe && (recipe.ingredients.length || recipe.steps.length))
 
 // Reads the page's own schema.org data first, and falls back to Spoonacular
 // only when that has none, is incomplete or can't be read (S2). Resolves to
 // {recipe, reader, fallbackReason} or {failureReason, fallbackReason}.
 const readRecipe = (link, started) =>
-  readPage(link)
-    .then(page => ({page}), pageError => ({pageError}))
-    .then(({page, pageError}) => {
+  readSite(link)
+    .then(({recipe: fromSite, pageError}) => {
       if (pageError && pageError.kind === 'timeout') return {failureReason: 'timeout'}
       // a private address is never sent anywhere, Spoonacular included (S5)
       if (pageError && pageError.kind === 'private') return {failureReason: 'other'}
-      const fromSite = page ? readSiteData(page.html) : null
-      if (isComplete(fromSite)) return {recipe: readSections(fromSite, page.html), reader: 'site_data'}
+      if (isComplete(fromSite)) return {recipe: fromSite, reader: 'site_data'}
 
       let fallbackReason = fromSite ? 'incomplete' : 'none'
       if (pageError) fallbackReason = 'unreadable'

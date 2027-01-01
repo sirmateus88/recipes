@@ -130,6 +130,23 @@ describe('Import route', () => {
       })
   })
 
+  it('sends the section of each ingredient, from either reader (PRD 12 S1)', () => {
+    const withHeader = Object.assign({}, tomatoSoup, {
+      recipeIngredient: ['Soup:', '1 kg tomatoes', 'For the croutons:', '2 slices bread']
+    })
+    const expected = [{line: '1 kg tomatoes', section: 'For the soup'}, {line: '2 slices bread', section: 'For the croutons'}]
+    pages.onGet('https://example.com/soup').reply(200, pageWithData(withHeader))
+    pages.onGet('https://example.com/blocked').reply(403)
+    useSpoonacular([200, Object.assign({}, spoonacularSoup, {
+      extendedIngredients: withHeader.recipeIngredient.map(original => ({original})),
+      analyzedInstructions: [{name: 'For the soup', steps: [{step: 'Simmer.'}]}]
+    })])
+    return importLink('https://example.com/soup').expect(200)
+      .then(res => expect(res.body.ingredients).to.deep.equal(expected))
+      .then(() => importLink('https://example.com/blocked').expect(200))
+      .then(res => expect(res.body.ingredients).to.deep.equal(expected))
+  })
+
   it('falls back to Spoonacular when the page has no recipe data, and records why', () => {
     pages.onGet('https://example.com/soup').reply(200, '<html><body>Just a blog post</body></html>')
     useSpoonacular([200, spoonacularSoup])

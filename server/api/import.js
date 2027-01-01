@@ -8,6 +8,7 @@ const {parseLink, siteName, cleanLink, isUnsupported} = require('../import/links
 const {readPage} = require('../import/readPage')
 const {readSiteData} = require('../import/siteData')
 const {readSpoonacular} = require('../import/spoonacular')
+const {readSections} = require('../import/sections')
 module.exports = router
 
 // The app gives up at 15 seconds (PRD 05 A5), so the server stops a little sooner
@@ -29,7 +30,7 @@ const readRecipe = (link, started) =>
       // a private address is never sent anywhere, Spoonacular included (S5)
       if (pageError && pageError.kind === 'private') return {failureReason: 'other'}
       const fromSite = page ? readSiteData(page.html) : null
-      if (isComplete(fromSite)) return {recipe: fromSite, reader: 'site_data'}
+      if (isComplete(fromSite)) return {recipe: readSections(fromSite, page.html), reader: 'site_data'}
 
       let fallbackReason = fromSite ? 'incomplete' : 'none'
       if (pageError) fallbackReason = 'unreadable'
@@ -41,7 +42,7 @@ const readRecipe = (link, started) =>
       return readSpoonacular(link, TOTAL_MS - (Date.now() - started))
         .then(
           fromSpoonacular => {
-            if (isComplete(fromSpoonacular)) return {recipe: fromSpoonacular, reader: 'spoonacular', fallbackReason}
+            if (isComplete(fromSpoonacular)) return {recipe: readSections(fromSpoonacular), reader: 'spoonacular', fallbackReason}
             if (hasSome(fromSite) || hasSome(fromSpoonacular)) return {failureReason: 'partial', fallbackReason}
             return {failureReason: blocked ? 'blocked' : 'not_recipe', fallbackReason}
           },

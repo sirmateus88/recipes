@@ -4,6 +4,7 @@ const {expect} = require('chai')
 const {parseLink, cleanLink, isUnsupported} = require('./links')
 const {isPrivateAddress} = require('./readPage')
 const {readSiteData, minutes} = require('./siteData')
+const {readSections, sectionKey} = require('./sections')
 
 const page = data => `<html><head><script type="application/ld+json">
 ${typeof data === 'string' ? data : JSON.stringify(data)}
@@ -89,6 +90,67 @@ describe('Import readers', () => {
       expect(minutes('P0DT0H45M')).to.equal(45)
       expect(minutes('PT0S')).to.equal(null)
       expect(minutes('45 minutes')).to.equal(null)
+    })
+  })
+
+  describe('ingredient sections', () => {
+    const recipe = (lines, steps) => ({ingredients: lines.map(line => ({line})), steps: steps || [{text: 'Mix.'}]})
+    const sections = (lines, html, steps) => readSections(recipe(lines, steps), html)
+      .ingredients.map(row => [row.line, row.section])
+
+    const lines = ['1 ½ cups flour', '2 eggs (beaten)', '1/2 cup icing sugar']
+    const expected = [['1 ½ cups flour', 'Cake'], ['2 eggs (beaten)', 'Cake'], ['1/2 cup icing sugar', 'Frosting']]
+
+    it('reads WP Recipe Maker groups, and a group without a name has no section', () => {
+      const item = (amount, name, notes) => `<li class="wprm-recipe-ingredient"><span class="sr-only">&#x25a2; </span>
+        <span class="wprm-recipe-ingredient-amount">${amount}</span>&#32;<span>${name}</span> <span>${notes || ''}</span></li>`
+      const group = (name, items) => `<div class="wprm-recipe-ingredient-group">${name
+        ? `<h4 class="wprm-recipe-group-name wprm-recipe-ingredient-group-name">${name}</h4>` : ''}<ul>${items}</ul></div>`
+      const html = `<ul><li>Home</li><li>About</li></ul><h3>Ingredients</h3>
+        ${group('Cake', item('1 1/2', 'cups flour') + item(2, 'eggs', 'beaten'))}${group('Frosting:', item('½', 'cup icing sugar'))}`
+      expect(sections(lines, html)).to.deep.equal(expected)
+      const unnamed = `${group('Cake', item('1 1/2', 'cups flour') + item(2, 'eggs', 'beaten'))}${group('', item('½', 'cup icing sugar'))}`
+      expect(sections(lines, unnamed)[2]).to.deep.equal(['1/2 cup icing sugar', undefined])
+    })
+
+    it('reads Tasty Recipes, Mediavine, Dotdash and Food Network groups', () => {
+      const list = (heading, rows) => `${heading}<ul>${rows.map(row => `<li>${row}</li>`).join('')}</ul>`
+      const plain = box => `<h4>About me</h4><div class="${box}"><h3>Ingredients</h3>
+        ${list('<h4>Cake</h4>', lines.slice(0, 2))}${list('<h4>Frosting</h4>', lines.slice(2))}</div>`
+      const dotdash = name => `<p class="mm-recipes-structured-ingredients__list-heading">${name}</p>`
+      const network = name => `<h3 class="o-Ingredients__a-SubHeadline"> ${name}: </h3>`
+      const line = text => `<p class="o-Ingredients__a-Ingredient"><label><span>${text}</span></label></p>`
+      const pages = [
+        plain('tasty-recipes-ingredients'),
+        plain('mv-create-ingredients'),
+        list(dotdash('Cake'), lines.slice(0, 2)) + list(dotdash('Frosting'), lines.slice(2)),
+        line('Deselect All') + network('Cake') + line(lines[0]) + line(lines[1]) + network('Frosting') + line(lines[2])
+      ]
+      pages.forEach(html => expect(sections(lines, html)).to.deep.equal(expected))
+    })
+
+    it("ignores groups that don't line up with the published list", () => {
+      const html = '<h3 class="o-Ingredients__a-SubHeadline">Cake</h3><li>salt</li><li>pepper</li><li>oil</li>'
+      expect(sections(lines, html)).to.deep.equal(lines.map(line => [line, undefined]))
+    })
+
+    it('turns header lines into sections and drops them', () => {
+      expect(sections(['1 cup flour', 'For the glaze', '1 cup sugar', 'FROSTING', '2 tbsp butter', 'To finish:', 'Sprinkles']))
+        .to.deep.equal([['1 cup flour', undefined], ['1 cup sugar', 'For the glaze'], ['2 tbsp butter', 'FROSTING'], ['Sprinkles', 'To finish']])
+    })
+
+    it('keeps ingredients that only look like headers', () => {
+      const kept = ['1 tin tomatoes, for the sauce:', 'For the garnish, chopped parsley', 'Salt to taste']
+      expect(sections(kept)).to.deep.equal(kept.map(line => [line, undefined]))
+      const capitals = ['SALT', 'PEPPER', '2 EGGS']
+      expect(sections(capitals)).to.deep.equal(capitals.map(line => [line, undefined]))
+    })
+
+    it("pairs names with the steps' sections and uses their wording", () => {
+      expect(['For the frosting:', 'Frosting', 'To make the frosting', 'MAKE THE FROSTING'].map(sectionKey))
+        .to.deep.equal(['frosting', 'frosting', 'frosting', 'frosting'])
+      expect(sections(['For the frosting:', '1 cup sugar'], null, [{text: 'Beat.', section: 'Frosting'}]))
+        .to.deep.equal([['1 cup sugar', 'Frosting']])
     })
   })
 })

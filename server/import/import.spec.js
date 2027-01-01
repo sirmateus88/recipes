@@ -5,6 +5,7 @@ const {parseLink, cleanLink, isUnsupported} = require('./links')
 const {isPrivateAddress} = require('./readPage')
 const {readSiteData, minutes} = require('./siteData')
 const {readSections, sectionKey} = require('./sections')
+const {describeImport, shouldLog} = require('./logImport')
 
 const page = data => `<html><head><script type="application/ld+json">
 ${typeof data === 'string' ? data : JSON.stringify(data)}
@@ -90,6 +91,26 @@ describe('Import readers', () => {
       expect(minutes('P0DT0H45M')).to.equal(45)
       expect(minutes('PT0S')).to.equal(null)
       expect(minutes('45 minutes')).to.equal(null)
+    })
+  })
+
+  describe('import log', () => {
+    it('is on in development and on the test server, never in production or specs', () => {
+      expect(shouldLog({})).to.equal(true)
+      expect(shouldLog({NODE_ENV: 'production', APP_ENV: 'test'})).to.equal(true)
+      expect(shouldLog({NODE_ENV: 'production'})).to.equal(false)
+      expect(shouldLog({NODE_ENV: 'production', APP_ENV: 'production'})).to.equal(false)
+      expect(shouldLog({NODE_ENV: 'test'})).to.equal(false)
+    })
+
+    it('says which reader was used, why, and what was sent', () => {
+      const link = 'https://example.com/soup'
+      expect(describeImport(link, {reader: 'site_data'}, {title: 'Soup'}, 12, 0))
+        .to.equal(`[import] parsed by our parser in 12 ms: ${link}\n[import] sent to the app: {"title":"Soup"}`)
+      expect(describeImport(link, {reader: 'spoonacular', fallbackReason: 'unreadable'}, {}, 12, 0))
+        .to.include('parsed by Spoonacular (our parser: unreadable)')
+      expect(describeImport(link, {failureReason: 'blocked', fallbackReason: 'unreadable'}, {}, 12, 0))
+        .to.include('failed: blocked (our parser: unreadable)')
     })
   })
 

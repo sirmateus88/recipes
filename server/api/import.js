@@ -9,6 +9,7 @@ const {readPage} = require('../import/readPage')
 const {readSiteData} = require('../import/siteData')
 const {readSpoonacular} = require('../import/spoonacular')
 const {readSections} = require('../import/sections')
+const {logImport} = require('../import/logImport')
 module.exports = router
 
 // The app gives up at 15 seconds (PRD 05 A5), so the server stops a little sooner
@@ -86,7 +87,11 @@ router.post('/', parseLimiter, requireUser, (req, res, next) => {
 
   const fail = (failureReason, fallbackReason) =>
     record({outcome: 'failed', failureReason, fallbackReason})
-      .then(() => res.status(422).json({reason: failureReason, site, sourceUrl}))
+      .then(() => {
+        const reply = {reason: failureReason, site, sourceUrl}
+        logImport(sourceUrl, {failureReason, fallbackReason}, reply, Date.now() - started)
+        res.status(422).json(reply)
+      })
 
   // video and social links are recorded, never read (A3)
   if (isUnsupported(url)) return fail('unsupported').catch(next)
@@ -103,20 +108,24 @@ router.post('/', parseLimiter, requireUser, (req, res, next) => {
             .then(() => record({outcome: 'ok', reader: result.reader, fallbackReason: result.fallbackReason}, transaction))
             .then(() => Save.count({where: {userId, recipeId}, transaction}))
             .then(saves => ({recipeId, saved: saves > 0}))))
-        .then(({recipeId, saved}) => res.json({
-          id: recipeId,
-          kind: 'import',
-          title: recipe.title,
-          servings: recipe.servings,
-          totalMinutes: recipe.totalMinutes,
-          photoUrl: recipe.photoUrl,
-          sourceUrl,
-          siteName: site,
-          ingredients: recipe.ingredients,
-          steps: recipe.steps,
-          saved,
-          useId
-        }))
+        .then(({recipeId, saved}) => {
+          const reply = {
+            id: recipeId,
+            kind: 'import',
+            title: recipe.title,
+            servings: recipe.servings,
+            totalMinutes: recipe.totalMinutes,
+            photoUrl: recipe.photoUrl,
+            sourceUrl,
+            siteName: site,
+            ingredients: recipe.ingredients,
+            steps: recipe.steps,
+            saved,
+            useId
+          }
+          logImport(sourceUrl, result, reply, Date.now() - started)
+          res.json(reply)
+        })
     })
     // anything unexpected is a failure with reason other, never a raw 500 (S1)
     .catch(err => {

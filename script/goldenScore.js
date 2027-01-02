@@ -3,6 +3,10 @@
 // recipily-docs/golden/README.md.
 const {sectionKey} = require('../server/import/sections')
 
+// Default is the CSV's name for the ingredients and steps that come before or
+// between named sections. An import leaves those without one.
+const sectionOf = name => sectionKey(name || '').replace(/^default$/, '')
+
 const FIELDS = ['title', 'servings', 'ingredients', 'steps', 'sections', 'amount', 'unit', 'name', 'uses']
 const COLUMNS = ['recipe', 'link', 'kind', 'order', 'section', 'text', 'amount', 'unit', 'name', 'uses', 'grams']
 
@@ -47,12 +51,15 @@ const readGolden = text => {
     Object.assign(recipe, {ingredients: inOrder(recipe.ingredients), steps: inOrder(recipe.steps)}))
 }
 
-// Spacing, curly or straight quotes and the way a fraction is written don't count
+// Spacing, brackets, curly or straight quotes, the kind of dash and the way a
+// fraction is written don't count. A missing dash does: 4-5 isn't 45.
 const same = text => String(text === undefined || text === null ? '' : text)
   .replace(/[‘’]/g, '\'')
   .replace(/[“”]/g, '"')
   .replace(/[¼-¾⅐-⅞]/g, fraction => fraction.normalize('NFKD'))
   .replace(/⁄/g, '/')
+  .replace(/[‐-―−]/g, '-')
+  .replace(/[()[\]]/g, '')
   .replace(/\s+/g, '')
 
 const words = text => String(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [] // eslint-disable-line no-useless-escape
@@ -110,7 +117,7 @@ const sameNumber = (one, other) => Math.abs(Number(one) - Number(other)) < 0.01
 /**
  * Scores one recipe. got is the import's recipe or null, failure says why there
  * is none (every field then scores 0). phone holds the app's own readIngredient
- * and matchIngredients. Resolves to {fields: {name: {right, of}}, mismatches}.
+ * and matchSteps. Resolves to {fields: {name: {right, of}}, mismatches}.
  */
 const scoreRecipe = (golden, got, failure, phone) => {
   const fields = {}
@@ -137,7 +144,7 @@ const scoreRecipe = (golden, got, failure, phone) => {
       check(field, !!want && !!have && same(want.text) === same(have.text),
         {at, expected: want && want.text, got: have && have.text})
       if (want) {
-        check('sections', !!have && sectionKey(want.section) === sectionKey(have.section || ''),
+        check('sections', !!have && sectionOf(want.section) === sectionOf(have.section),
           {at, expected: want.section || '(none)', got: have ? have.section || '(none)' : '(line missing)'})
       }
     })
@@ -171,10 +178,10 @@ const scoreRecipe = (golden, got, failure, phone) => {
       const pair = ingredientPairs.find(([, g]) => g === index)
       return pair && pair[0] !== null ? golden.ingredients[pair[0]].order : `"${read[index].line}"`
     }
+    const matched = phone.matchSteps(read, recipe.steps)
     stepPairs.filter(([e]) => e !== null).forEach(([e, g]) => {
       const want = golden.steps[e].uses.split(';').map(order => order.trim()).filter(Boolean)
-      const have = g === null ? null
-        : phone.matchIngredients(read, recipe.steps[g].text, recipe.steps[g].section).map(orderOf)
+      const have = g === null ? null : matched[g].map(orderOf)
       const wrong = have && want.filter(order => have.indexOf(order) === -1)
         .concat(have.filter(order => want.indexOf(order) === -1))
       check('uses', !!have && !wrong.length, {

@@ -3,7 +3,7 @@
 const {expect} = require('chai')
 const {execFileSync} = require('child_process')
 const path = require('path')
-const {parseCsv, readGolden, lineUp, scoreRecipe, percent, addUp} = require('../../script/goldenScore')
+const {parseCsv, readGolden, same, lineUp, scoreRecipe, percent, addUp} = require('../../script/goldenScore')
 
 const HEADER = 'recipe,link,kind,order,section,text,amount,unit,name,uses,grams'
 const CSV = `\uFEFF${HEADER}\r
@@ -19,7 +19,8 @@ const CSV = `\uFEFF${HEADER}\r
 // stands in for the app's parser and matcher
 const phone = {
   readIngredient: line => ({amount: /^1 /.test(line) ? 1 : 0.5, unit: 'cup', name: line.split(' ').pop()}),
-  matchIngredients: (rows, text) => rows.reduce((found, row, index) => (text.indexOf(row.name) === -1 ? found : found.concat(index)), [])
+  matchSteps: (rows, steps) => steps.map(({text}) =>
+    rows.reduce((found, row, index) => (text.indexOf(row.name) === -1 ? found : found.concat(index)), []))
 }
 
 describe('Golden score', () => {
@@ -45,6 +46,12 @@ describe('Golden score', () => {
     const result = score(perfect())
     expect(result.mismatches).to.deep.equal([])
     expect(result.all).to.equal(100)
+  })
+
+  it('ignores brackets and the kind of dash, but not the words or a missing dash', () => {
+    expect(same('1 pinch salt (to taste - optional)')).to.equal(same('1 pinch salt to taste – optional'))
+    expect(same('4-5 cloves')).to.not.equal(same('45 cloves'))
+    expect(same('1 pinch salt (to taste)')).to.not.equal(same('1 pinch salt'))
   })
 
   it('lines up lists around a missing, changed or extra line', () => {

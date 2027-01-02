@@ -2,7 +2,8 @@
 
 const {expect} = require('chai')
 const {parseLink, cleanLink, isUnsupported} = require('./links')
-const {isPrivateAddress} = require('./readPage')
+const MockAdapter = require('axios-mock-adapter')
+const {isPrivateAddress, readPage, pageClient, resolver} = require('./readPage')
 const {readSiteData, minutes} = require('./siteData')
 const {readSections, sectionKey} = require('./sections')
 const {describeImport, shouldLog} = require('./logImport')
@@ -51,6 +52,27 @@ describe('Import readers', () => {
     })
   })
 
+  describe('fetching a page', () => {
+    it('says what we are instead of pretending to be a browser', () => {
+      const pages = new MockAdapter(pageClient)
+      const {lookup} = resolver
+      resolver.lookup = (host, options, callback) => callback(null, [{address: '93.184.216.34', family: 4}])
+      let agent
+      pages.onGet('https://example.com/soup').reply(config => {
+        agent = config.headers['User-Agent']
+        return [200, 'soup']
+      })
+      const restore = () => {
+        pages.restore()
+        resolver.lookup = lookup
+      }
+      return readPage('https://example.com/soup').then(restore, err => {
+        restore()
+        throw err
+      }).then(() => expect(agent).to.match(/^RecipeImporter\//))
+    })
+  })
+
   describe('site data', () => {
     it('finds a Recipe at the top, in a list or under @graph', () => {
       const recipe = {'@type': 'Recipe', name: 'Stew', recipeIngredient: ['beef'], recipeInstructions: 'Cook it.'}
@@ -82,8 +104,20 @@ describe('Import readers', () => {
         '@type': 'Recipe', name: 'Pie', recipeIngredient: ['flour'], recipeInstructions: ['Bake.'],
         recipeYield: 'Serves 6-8', prepTime: 'PT20M', cookTime: 'PT1H', image: {'@type': 'ImageObject', url: 'https://example.com/pie.jpg'}
       }))
-      expect(result).to.include({servings: 6, totalMinutes: 80, photoUrl: 'https://example.com/pie.jpg'})
+      expect(result).to.include({servings: 8, totalMinutes: 80, photoUrl: 'https://example.com/pie.jpg'})
       expect(result.steps).to.deep.equal([{text: 'Bake.'}])
+    })
+
+    it('writes decimal cups and spoons as fractions, and leaves other amounts alone', () => {
+      const lines = {
+        '0.25 cup onion': '¼ cup onion', '1.5 cups milk': '1 ½ cups milk', '0.33333334326744 cup oil': '⅓ cup oil',
+        '0.67 Tbsp honey': '⅔ Tbsp honey', '.5 tsp salt': '½ tsp salt', '2.0 cups flour': '2 cups flour',
+        '0.5 to 0.75 cup water': '½ to ¾ cup water', '1-1.5 teaspoons salt': '1-1 ½ teaspoons salt'
+      }
+      const kept = ['0.45 cup rice', '14.5 ounce can tomatoes', '0.5 g yeast', '1.5 pounds beef', '1/2 cup sugar', '2 cups flour', '0.5 cupcake']
+      const recipeIngredient = Object.keys(lines).concat(kept)
+      expect(readSiteData(page({'@type': 'Recipe', name: 'Pie', recipeIngredient})).ingredients.map(row => row.line))
+        .to.deep.equal(Object.keys(lines).map(line => lines[line]).concat(kept))
     })
 
     it('reads ISO durations', () => {
@@ -155,6 +189,14 @@ describe('Import readers', () => {
       expect(sections(lines, html)).to.deep.equal(lines.map(line => [line, undefined]))
     })
 
+    it('lines up decimals in the data with fractions or decimals on the page', () => {
+      const read = ['¼ cup sugar', '2 eggs']
+      ;['¼', '0.25'].forEach(amount => {
+        const html = `<div class="tasty-recipes-ingredients"><h4>Cake</h4><ul><li>${amount} cup sugar</li></ul><h4>Glaze</h4><ul><li>2 eggs</li></ul></div>`
+        expect(sections(read, html)).to.deep.equal([['¼ cup sugar', 'Cake'], ['2 eggs', 'Glaze']])
+      })
+    })
+
     it('turns header lines into sections and drops them', () => {
       expect(sections(['1 cup flour', 'For the glaze', '1 cup sugar', 'FROSTING', '2 tbsp butter', 'To finish:', 'Sprinkles']))
         .to.deep.equal([['1 cup flour', undefined], ['1 cup sugar', 'For the glaze'], ['2 tbsp butter', 'FROSTING'], ['Sprinkles', 'To finish']])
@@ -165,6 +207,65 @@ describe('Import readers', () => {
       expect(sections(kept)).to.deep.equal(kept.map(line => [line, undefined]))
       const capitals = ['SALT', 'PEPPER', '2 EGGS']
       expect(sections(capitals)).to.deep.equal(capitals.map(line => [line, undefined]))
+    })
+
+    describe('steps that name their section in their text', () => {
+      const roast = {
+        ingredients: [
+          {line: 'One 14-pound turkey', section: 'The Bird'}, {line: '4 bay leaves', section: 'The Bird'},
+          {line: '7 cups chicken stock', section: 'The Gravy'}, {line: '2 tbsp flour', section: 'The Gravy'},
+          {line: '1 pound sausage', section: 'The Stuffing'}
+        ]
+      }
+      const read = (texts, ingredients = roast.ingredients) =>
+        readSections({ingredients, steps: texts.map(text => ({text}))}).steps.map(step => step.section)
+
+      it('reads labels, by the name or by an ingredient only one section has', () => {
+        expect(read(['For the turkey: Roast it.', 'For the gravy: Simmer.', 'Make the stuffing: Fry.']))
+          .to.deep.equal(['The Bird', 'The Gravy', 'The Stuffing'])
+      })
+
+      it('carries on, or follows what the first sentence names', () => {
+        expect(read(['For the turkey: Roast it.', 'Return to the oven.', 'For the gravy: Simmer.', 'Is the turkey done? Rest it before the stuffing.']))
+          .to.deep.equal(['The Bird', 'The Bird', 'The Gravy', 'The Bird'])
+      })
+
+      it('gives no section when it is unclear', () => {
+        // names two sections; uses another section's ingredient; no label before it
+        expect(read(['Heat the oven.', 'For the gravy: Simmer.', 'Pour the gravy over the turkey.']))
+          .to.deep.equal([undefined, 'The Gravy', undefined])
+        expect(read(['For the gravy: Simmer.', 'Fry the sausage.'])).to.deep.equal(['The Gravy', undefined])
+      })
+
+      const cake = [
+        {line: '2 cups cake flour', section: 'Cake'}, {line: '1 tsp baking powder', section: 'Cake'}, {line: '1 cup ice-cold water', section: 'Cake'},
+        {line: '12 ounces (3 sticks) butter, cut into small pieces', section: 'Frosting'}, {line: 'Sprinkles', section: 'For Décor'}
+      ]
+
+      it('puts assembling and decorating in the section for it, and stays there', () => {
+        const steps = ['Make the cake: Bake.', 'Make the frosting: Beat.', 'Assemble the cake: Stack.', 'This cake keeps well.']
+        expect(read(steps, cake)).to.deep.equal(['Cake', 'Frosting', 'For Décor', 'For Décor'])
+        expect(read(steps, cake.slice(0, 3))[2]).to.equal(undefined)
+        // another section's ingredient, or its label, still counts
+        expect(read(steps.slice(0, 3).concat('Beat the butter.', 'For the frosting: Beat.'), cake).slice(3))
+          .to.deep.equal([undefined, 'Frosting'])
+      })
+
+      it('compares ingredients only, not how they are measured or cut', () => {
+        expect(read(['Make the cake: Sift.', 'Stir in a small bowl.', 'Make the frosting: Beat over simmering water.', 'Line a baking sheet.'], cake))
+          .to.deep.equal(['Cake', 'Cake', 'Frosting', 'Frosting'])
+      })
+
+      it('treats ingredients without a section as an unnamed one', () => {
+        const cookies = [{line: '2 cups flour'}, {line: '1 cup butter'}, {line: 'Sprinkles', section: 'For Decorating'}]
+        expect(read(['Whisk the flour.', 'Bake.', 'Decorate the cookies.', 'Enjoy.'], cookies))
+          .to.deep.equal([undefined, undefined, 'For Decorating', 'For Decorating'])
+      })
+
+      it('leaves ordinary steps, notes and recipes without sections alone', () => {
+        expect(read(['Roast the turkey.', 'Note: keep it warm.'])).to.deep.equal([undefined, undefined])
+        expect(read(['For the gravy: Simmer.'], [{line: '7 cups chicken stock'}])).to.deep.equal([undefined])
+      })
     })
 
     it("pairs names with the steps' sections and uses their wording", () => {

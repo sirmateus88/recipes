@@ -5,13 +5,15 @@ const https = require('https')
 const net = require('net')
 const {URL} = require('url')
 
-// Fetching a recipe page (PRD 05 S5): a 10-second limit, a normal browser user
+// Fetching a recipe page (PRD 05 S5): a 10-second limit, an honest user
 // agent, redirects followed, and never a private or local address, so the
 // import can't be used to reach anything inside Railway's network.
 const PAGE_TIMEOUT_MS = 10000
 const MAX_REDIRECTS = 5
 const MAX_BYTES = 5 * 1024 * 1024
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+// We say what we are. Pretending to be a browser gets us blocked by sites that
+// let an honest reader in (checked 2027-01-01, PRD 12)
+const USER_AGENT = 'RecipeImporter/1.0'
 
 // A failure with the kind the import route turns into a reason
 const pageError = (kind, message) => Object.assign(new Error(message), {kind})

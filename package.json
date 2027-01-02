@@ -10,6 +10,7 @@
     "build-client": "webpack",
     "build-client-watch": "webpack -w",
     "deploy": "script/deploy",
+    "golden": "node --no-warnings script/golden.js",
     "lint": "eslint ./ --ignore-path .gitignore",
     "migrate": "node server/db/migrate.js",
     "prepush": "npm run lint && npm test",

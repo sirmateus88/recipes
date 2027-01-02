@@ -1,21 +1,14 @@
-const {plainText} = require('./siteData')
+const {plainText, withFractions} = require('./siteData')
+const {sectionKey, sectionName} = require('./sectionNames')
+const {readStepSections} = require('./stepSections')
 
 // Ingredient sections, such as Cake and Frosting (PRD 12 S1, S2). schema.org's
 // ingredient list is flat, so they come from the page's recipe plugin HTML, or
 // from header lines inside the list ("For the frosting:").
 
-// "For the frosting:", "Frosting" and "To make the frosting" are one section
-const sectionKey = name => plainText(name)
-  .toLowerCase()
-  .replace(/\s*:$/, '')
-  .replace(/^(?:for the|to make the|make the)\s+/, '')
-  .trim()
-
-const sectionName = text => plainText(text).replace(/\s*:$/, '')
-
 // Only letters and numbers, so spacing, brackets and fraction characters
 // don't matter when a line on the page is compared with a published one
-const compact = text => plainText(text).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+const compact = text => withFractions(plainText(text)).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
 // The elements the common recipe plugins and big sites name a group with
 const GROUP_NAME = /wprm-recipe-ingredient-group-name|structured-ingredients__list-heading|o-Ingredients__a-SubHeadline/
@@ -113,7 +106,8 @@ const fromHeaderLines = ingredients => {
 
 /**
  * The recipe with a section on each ingredient that has one. A section the
- * steps also name is given the steps' wording, so the two match exactly.
+ * steps also name is given the steps' wording, so the two match exactly. Steps
+ * the site gives no sections get them from their own text, where it's clear.
  */
 const readSections = (recipe, html) => {
   const ingredients = (html && fromPage(recipe.ingredients, html)) || fromHeaderLines(recipe.ingredients)
@@ -121,12 +115,13 @@ const readSections = (recipe, html) => {
     if (step.section && !names.has(sectionKey(step.section))) names.set(sectionKey(step.section), step.section)
     return names
   }, new Map())
-  return Object.assign({}, recipe, {
+  const named = Object.assign({}, recipe, {
     ingredients: ingredients.map(row => {
       const name = row.section && stepNames.get(sectionKey(row.section))
       return name ? Object.assign({}, row, {section: name}) : row
     })
   })
+  return Object.assign(named, {steps: readStepSections(named)})
 }
 
 module.exports = {readSections, sectionKey}

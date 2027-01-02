@@ -77,13 +77,20 @@ const minutes = value => {
 const totalMinutes = recipe => minutes(recipe.totalTime) ||
   ((minutes(recipe.prepTime) || 0) + (minutes(recipe.cookTime) || 0)) || null
 
-// "4", "4 servings", "Serves 4-6", or a list of those
+// "4", "4 servings", "Serves 4-6", or a list of those. A range counts as its
+// top, as the golden dataset has it (PRD 12)
+const RANGE = /(\d+)\s*(?:-|–|—|to)\s*(\d+)/i
+
 const servings = value => {
   const list = Array.isArray(value) ? value : [value]
   for (let i = 0; i < list.length; i++) {
     if (typeof list[i] === 'number' && list[i] > 0) return Math.round(list[i])
     const match = typeof list[i] === 'string' && list[i].match(/\d+/)
-    if (match && Number(match[0]) > 0) return Math.min(Number(match[0]), 1000)
+    if (match && Number(match[0]) > 0) {
+      const range = list[i].match(RANGE)
+      const top = range && range.index === match.index && Number(range[2]) > Number(range[1]) ? range[2] : match[0]
+      return Math.min(Number(top), 1000)
+    }
   }
   return null
 }
@@ -101,12 +108,29 @@ const photo = value => {
   return photo(value.url || value.contentUrl)
 }
 
+// Some sites publish "0.25 cup" where their page shows "¼ cup". Cups and spoons
+// get the fraction back; other units, and decimals near no common fraction,
+// stay as written (PRD 12)
+const FRACTIONS = [[0, ''], [1 / 8, '⅛'], [1 / 4, '¼'], [1 / 3, '⅓'], [3 / 8, '⅜'], [1 / 2, '½'], [5 / 8, '⅝'], [2 / 3, '⅔'], [3 / 4, '¾'], [7 / 8, '⅞']]
+const DECIMAL_MEASURE = /(?<![\d.,/])(\d*\.\d+|\d+)(?:(\s*(?:-|–|—|to)\s*)(\d*\.\d+|\d+))?(?=\s*(?:cups?|tablespoons?|tbsps?|tbs|teaspoons?|tsps?)\b)/gi
+
+const asFraction = number => {
+  if (!number || number.indexOf('.') === -1) return number
+  const whole = Math.floor(Number(number))
+  // close enough for a rounded 0.33 or 0.13
+  const near = FRACTIONS.find(([value]) => Math.abs(Number(number) - whole - value) < 0.006)
+  return (near && [whole || '', near[1]].filter(Boolean).join(' ')) || number
+}
+
+const withFractions = line => line.replace(DECIMAL_MEASURE, (all, low, to, high) =>
+  asFraction(low) + (high ? to + asFraction(high) : ''))
+
 const ingredients = recipe => {
   const list = recipe.recipeIngredient || recipe.ingredients
   return (Array.isArray(list) ? list : [list])
     .map(plainText)
     .filter(line => line !== '')
-    .map(line => ({line}))
+    .map(line => ({line: withFractions(line)}))
 }
 
 // Instructions come as one string, a list of strings, HowToSteps, or
@@ -156,4 +180,4 @@ const readSiteData = html => {
   return null
 }
 
-module.exports = {readSiteData, readInstructions: steps, plainText, decodeEntities, minutes}
+module.exports = {readSiteData, readInstructions: steps, plainText, decodeEntities, minutes, withFractions}
